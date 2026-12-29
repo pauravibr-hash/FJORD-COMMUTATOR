@@ -154,6 +154,29 @@
       pointer-events: none;
     }
 
+    .collision-feedback {
+      position: absolute;
+      left: 50%;
+      top: 30%;
+      transform: translate(-50%, -50%) scale(0.85);
+      padding: 10px 18px;
+      border: 1px solid rgba(255, 173, 118, 0.65);
+      border-radius: 999px;
+      background: rgba(43, 20, 18, 0.82);
+      color: #ffd3b7;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+
+    .collision-feedback.visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
     .overlay {
       position: absolute;
       inset: 0;
@@ -268,6 +291,7 @@
       </div>
     </div>
     <div class="hint">WASD / arrows to steer · F to flip contacts · keep current flow above 35% · stay in the blue channel</div>
+    <div class="collision-feedback" id="collision-feedback" role="status" aria-live="polite">ICEBERG CONTACT!</div>
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
@@ -296,6 +320,7 @@
       const connectionNode = document.getElementById("connection");
       const currentFlowNode = document.getElementById("current-flow");
       const activeRouteNode = document.getElementById("active-route");
+      const collisionFeedback = document.getElementById("collision-feedback");
       const levelResults = document.getElementById("level-results");
       const navigationGradeNode = document.getElementById("navigation-grade");
       const alignmentGradeNode = document.getElementById("alignment-grade");
@@ -325,6 +350,8 @@
       let offRouteTime = 0;
       let alignmentTime = 0;
       let misalignmentTime = 0;
+      let feedbackTimer = 0;
+      let invulnerableUntil = 0;
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false };
@@ -593,6 +620,14 @@
         });
       }
 
+      function showCollisionFeedback(obstacle) {
+        collisionFeedback.textContent = obstacle.type === "iceberg"
+          ? "ICEBERG CONTACT!"
+          : "ICE DRIFT CONTACT!";
+        collisionFeedback.classList.add("visible");
+        feedbackTimer = 0.75;
+      }
+
       function drawCommutatorUnit(dt) {
         const moving = running && (keys.size > 0);
         const rotorSpeed = moving
@@ -692,6 +727,9 @@
         ctx.save();
         ctx.translate(boat.x, boat.y);
         ctx.rotate(boat.angle);
+        if (elapsedTime < invulnerableUntil) {
+          ctx.globalAlpha = 0.55 + Math.sin(elapsedTime * 28) * 0.35;
+        }
         ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
         ctx.shadowBlur = 14;
         ctx.shadowOffsetY = 7;
@@ -796,17 +834,28 @@
           const dx = boat.x - obstacle.x;
           const dy = boat.y - obstacle.y;
           const hitRadius = obstacle.radius + 13;
-          if (dx * dx + dy * dy < hitRadius * hitRadius) {
+          if (elapsedTime >= invulnerableUntil &&
+              dx * dx + dy * dy < hitRadius * hitRadius) {
             const magnitude = Math.hypot(dx, dy) || 1;
             boat.x += dx / magnitude * 32;
             boat.y += dy / magnitude * 32;
             boat.vx *= -0.35;
             boat.vy *= -0.35;
             shake = 1;
+            invulnerableUntil = elapsedTime + 0.55;
             score = Math.max(0, score - 12);
+            driveBattery = Math.max(0, driveBattery - 4);
+            brushBattery = Math.max(0, brushBattery - 2);
+            currentFlow = Math.max(0, currentFlow - 8);
             collisionCount++;
+            showCollisionFeedback(obstacle);
           }
         });
+
+        if (feedbackTimer > 0) {
+          feedbackTimer -= dt;
+          if (feedbackTimer <= 0) collisionFeedback.classList.remove("visible");
+        }
 
         if (!insideChannel(boat.x, boat.y)) {
           shake = Math.min(1, shake + dt * 2.5);
@@ -919,6 +968,9 @@
         overlay.classList.add("hidden");
         elapsedTime = 0;
         buildScene();
+        feedbackTimer = 0;
+        invulnerableUntil = 0;
+        collisionFeedback.classList.remove("visible");
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
         activeRoute = 1;
