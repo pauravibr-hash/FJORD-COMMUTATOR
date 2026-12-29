@@ -220,8 +220,7 @@
         <span>UNIT</span><strong>COMMUTATOR-07</strong>
         <span>BRUSH LINK</span><strong id="connection">CORRECT</strong>
         <span>CURRENT FLOW</span><strong id="current-flow">100%</strong>
-        <span>PATHWAY</span><strong id="route-name">CENTRE</strong>
-        <span>BOOST</span><strong id="boost-status">READY</strong>
+        <span>ACTIVE ROUTE</span><strong id="active-route">CENTER</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
         <div class="battery">
@@ -236,12 +235,12 @@
         </div>
       </div>
     </div>
-    <div class="hint">WASD / arrows to steer · Shift for speed boost · F to flip contacts · keep current flow above 35%</div>
+    <div class="hint">WASD / arrows to steer · F to flip contacts · keep current flow above 35% · stay in the blue channel</div>
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
-        <p id="overlay-copy">Control the commutator unit through narrow channels. Hold <strong>Shift</strong> for a temporary speed boost, which consumes drive battery energy. Press <strong>F</strong> to flip brush contacts and keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
+        <p id="overlay-copy">Navigate the west, center, or east fjord channel. Press <strong>F</strong> to flip brush contacts whenever <strong>BRUSH LINK</strong> says “FLIP NEEDED,” and keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
         <button id="start">Begin passage</button>
       </section>
     </div>
@@ -259,8 +258,7 @@
       const scoreNode = document.getElementById("score");
       const connectionNode = document.getElementById("connection");
       const currentFlowNode = document.getElementById("current-flow");
-      const routeNameNode = document.getElementById("route-name");
-      const boostStatusNode = document.getElementById("boost-status");
+      const activeRouteNode = document.getElementById("active-route");
       const driveBatteryFill = document.getElementById("drive-battery-fill");
       const driveBatteryValue = document.getElementById("drive-battery-value");
       const brushBatteryFill = document.getElementById("brush-battery-fill");
@@ -281,9 +279,8 @@
       let driveBattery = 100;
       let brushBattery = 100;
       let currentFlow = 100;
+      const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
-      let boostRemaining = 2.5;
-      let boostCooldown = 0;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false };
 
       function resize() {
@@ -300,27 +297,27 @@
         }
       }
 
-      function channelCenter(y, route = activeRoute) {
+      function channelCenter(y, routeIndex = activeRoute) {
         const t = y / height;
-        const routeOffsets = [-0.17, 0, 0.17];
-        const bend = 0.045 * Math.sin(t * 11.5) + 0.025 * Math.sin(t * 23);
-        return width * (0.5 + routeOffsets[route] + bend);
+        const offsets = [-0.23, 0, 0.23];
+        return width * (0.5 + offsets[routeIndex] +
+          0.075 * Math.sin(t * 8.5 + routeIndex * 1.7) +
+          0.035 * Math.sin(t * 17.0 + routeIndex));
       }
 
       function channelWidth(y) {
-        return Math.max(70, width * 0.075) + 12 * Math.sin(y * 0.018);
+        return Math.max(72, width * 0.075) + 14 * Math.sin(y * 0.018);
       }
 
       function insideChannel(x, y) {
-        return [0, 1, 2].some(route =>
-          Math.abs(x - channelCenter(y, route)) < channelWidth(y) * 0.5
-        );
+        return routeAtPoint(x, y) !== -1;
       }
 
-      function nearestRoute(x, y) {
-        return [0, 1, 2].reduce((nearest, route) =>
-          Math.abs(x - channelCenter(y, route)) <
-          Math.abs(x - channelCenter(y, nearest)) ? route : nearest, 0);
+      function routeAtPoint(x, y) {
+        for (let route = 0; route < 3; route++) {
+          if (Math.abs(x - channelCenter(y, route)) < channelWidth(y) * 0.5) return route;
+        }
+        return -1;
       }
 
       function seededRandom(seed) {
@@ -361,18 +358,18 @@
           });
         }
 
-        const obstacleRows = [0.72, 0.63, 0.55, 0.47, 0.40];
+        const obstacleRows = [0.70, 0.62, 0.54, 0.46, 0.38];
         obstacleRows.forEach((position, i) => {
           const y = height * position;
           const route = i % 3;
           const center = channelCenter(y, route);
           const offset = i % 2 === 0 ? -1 : 1;
           obstacles.push({
-            route,
-            x: center + offset * channelWidth(y) * 0.20,
+            x: center + offset * channelWidth(y) * 0.22,
             y,
-            radius: Math.max(11, Math.min(22, width * 0.015)),
-            vx: (i % 2 === 0 ? 1 : -1) * (5 + i),
+            route,
+            radius: Math.max(11, Math.min(21, width * 0.016)),
+            vx: (i % 2 === 0 ? 1 : -1) * (5 + i * 1.5),
             angle: random() * Math.PI
           });
         });
@@ -428,7 +425,7 @@
         water.addColorStop(0.5, "#1e5968");
         water.addColorStop(1, "#0d3548");
 
-        [0, 1, 2].forEach(route => {
+        for (let route = 0; route < 3; route++) {
           ctx.beginPath();
           ctx.moveTo(channelCenter(height * 0.34, route) - channelWidth(height * 0.34) * 0.5, height * 0.34);
           for (let y = height * 0.34; y <= height; y += 8) {
@@ -440,10 +437,11 @@
           ctx.closePath();
           ctx.fillStyle = water;
           ctx.fill();
-          ctx.strokeStyle = "rgba(238, 247, 247, 0.76)";
+
+          ctx.strokeStyle = "rgba(238, 247, 247, 0.72)";
           ctx.lineWidth = 3;
           ctx.stroke();
-        });
+        }
 
         ctx.save();
         ctx.globalAlpha = 0.35;
@@ -451,7 +449,7 @@
         ctx.lineWidth = 1;
         for (let i = 0; i < 18; i++) {
           const y = height * 0.38 + i * height * 0.035;
-          [0, 1, 2].forEach(route => {
+          for (let route = 0; route < 3; route++) {
             ctx.beginPath();
             ctx.moveTo(channelCenter(y, route) - channelWidth(y) * 0.36, y);
             ctx.bezierCurveTo(
@@ -460,7 +458,7 @@
               channelCenter(y, route) + channelWidth(y) * 0.36, y
             );
             ctx.stroke();
-          });
+          }
         }
         ctx.restore();
 
@@ -681,22 +679,7 @@
         }
 
         const moving = magnitude > 0;
-        const boostRequested = keys.has("shift") && moving && boostRemaining > 0 && boostCooldown <= 0 && driveBattery > 15;
-        const activeSpeed = boostRequested ? speed * 1.85 : speed;
-        const boostActive = boostRequested;
-
-        if (boostActive) {
-          boostRemaining = Math.max(0, boostRemaining - dt);
-          driveBattery = Math.max(0, driveBattery - dt * 8);
-          if (boostRemaining <= 0) boostCooldown = 4;
-        } else {
-          boostRemaining = Math.min(2.5, boostRemaining + dt * 0.22);
-          boostCooldown = Math.max(0, boostCooldown - dt);
-        }
-        if (moving && !boostActive) driveBattery = Math.max(0, driveBattery - dt * 1.25);
-
-        boostStatusNode.textContent = boostActive ? "ACTIVE" : boostCooldown > 0 ? "RECHARGING" : boostRemaining < 0.5 ? "LOW" : "READY";
-        boostStatusNode.style.color = boostActive ? "#74ecf1" : boostCooldown > 0 ? "#ffad76" : "#edfaff";
+        if (moving) driveBattery = Math.max(0, driveBattery - dt * 1.25);
         const connected = brushConnectionIsCorrect();
         if (running && connected) brushBattery = Math.max(0, brushBattery - dt * 0.55);
         if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * 2.2);
@@ -711,8 +694,8 @@
 
         updateBatteryIndicators();
 
-        boat.vx += ax * activeSpeed * dt;
-        boat.vy += ay * activeSpeed * dt;
+        boat.vx += ax * speed * dt;
+        boat.vy += ay * speed * dt;
         boat.vx *= Math.pow(0.001, dt);
         boat.vy *= Math.pow(0.001, dt);
         boat.x += boat.vx * dt;
@@ -722,8 +705,11 @@
 
         const targetAngle = Math.atan2(boat.vx, -boat.vy);
         boat.angle += (targetAngle - boat.angle) * Math.min(1, dt * 7);
-        activeRoute = nearestRoute(boat.x, boat.y);
-        routeNameNode.textContent = ["LEFT", "CENTRE", "RIGHT"][activeRoute];
+
+        activeRoute = routeAtPoint(boat.x, boat.y);
+        if (activeRoute !== -1) activeRouteNode.textContent = routeNames[activeRoute];
+        else activeRouteNode.textContent = "ICE";
+        activeRouteNode.style.color = activeRoute === -1 ? "#ffad76" : "#74ecf1";
 
         obstacles.forEach(obstacle => {
           const dx = boat.x - obstacle.x;
@@ -758,11 +744,11 @@
         distanceNode.textContent = `${Math.floor(distance)} m`;
         scoreNode.textContent = `${Math.floor(score)}`;
 
-        if (boat.y <= height * 0.36) {
+        if (boat.y <= height * 0.36 && activeRoute !== -1) {
           running = false;
           keys.clear();
           overlayTitle.textContent = "Route complete";
-          overlayCopy.innerHTML = "Success! The commutator unit reached the fjord terminus with a maintained electrical connection.";
+          overlayCopy.innerHTML = `Success! The commutator unit reached the fjord terminus through the ${routeNames[activeRoute].toLowerCase()} pathway with a maintained electrical connection.`;
           startButton.textContent = "Run again";
           overlay.classList.remove("hidden");
         }
@@ -810,7 +796,7 @@
       });
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
-        if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d", "shift"].includes(key)) {
+        if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(key)) {
           event.preventDefault();
           if (running) keys.add(key);
         }
@@ -825,13 +811,10 @@
       startButton.addEventListener("click", () => {
         running = true;
         overlay.classList.add("hidden");
-        activeRoute = 1;
-        boostRemaining = 2.5;
-        boostCooldown = 0;
-        boostStatusNode.textContent = "READY";
-        boostStatusNode.style.color = "#edfaff";
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
+        activeRoute = 1;
+        activeRouteNode.textContent = "CENTER";
         boat.vx = 0;
         boat.vy = 0;
         boat.brushFlipped = false;
