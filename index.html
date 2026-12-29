@@ -181,16 +181,17 @@
       </div>
       <div class="status">
         <span>UNIT</span><strong>COMMUTATOR-07</strong>
+        <span>BRUSH LINK</span><strong id="connection">CORRECT</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
       </div>
     </div>
-    <div class="hint">WASD / arrow keys to steer · stay in the blue channel</div>
+    <div class="hint">WASD / arrows to steer · F to flip brush contacts · stay in the blue channel</div>
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2>Find the open water</h2>
-        <p>Control the commutator unit through narrow channels between the drifting ice. Drive the rotor, maintain brush contact, and keep the route clear.</p>
+        <p>Control the commutator unit through narrow channels. Press <strong>F</strong> to flip the brush contacts whenever the <strong>BRUSH LINK</strong> HUD says “FLIP NEEDED.” Alternating links keep the current correct as the rotor turns.</p>
         <button id="start">Begin passage</button>
       </section>
     </div>
@@ -204,6 +205,7 @@
       const startButton = document.getElementById("start");
       const distanceNode = document.getElementById("distance");
       const scoreNode = document.getElementById("score");
+      const connectionNode = document.getElementById("connection");
 
       const keys = new Set();
       const flakes = [];
@@ -216,7 +218,7 @@
       let distance = 0;
       let score = 0;
       let shake = 0;
-      let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0 };
+      let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, brushFlipped: false };
 
       function resize() {
         const rect = canvas.getBoundingClientRect();
@@ -408,7 +410,7 @@
 
       function drawCommutatorUnit(dt) {
         const moving = running && (keys.size > 0);
-        const rotorSpeed = moving ? 13 : 2.2;
+        const rotorSpeed = moving ? 3.8 : 1.1;
         boat.rotorAngle += dt * rotorSpeed;
 
         ctx.save();
@@ -447,6 +449,9 @@
         ctx.fillStyle = "#26384a";
         ctx.fillRect(-15, -1, 4, 6);
         ctx.fillRect(11, -1, 4, 6);
+        ctx.save();
+        ctx.translate(0, 2);
+        ctx.scale(boat.brushFlipped ? -1 : 1, 1);
         ctx.strokeStyle = "#f2a65a";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -455,9 +460,10 @@
         ctx.moveTo(11, 2);
         ctx.lineTo(7, 2);
         ctx.stroke();
+        ctx.restore();
 
         // Electrical contact flashes while the unit is being driven.
-        if (moving) {
+        if (moving && brushConnectionIsCorrect()) {
           ctx.fillStyle = "rgba(116, 236, 241, 0.9)";
           ctx.beginPath();
           ctx.arc(-11, 2, 1.3 + Math.sin(boat.rotorAngle * 5) * 0.5, 0, Math.PI * 2);
@@ -465,6 +471,11 @@
           ctx.fill();
         }
         ctx.restore();
+      }
+
+      function brushConnectionIsCorrect() {
+        const sector = Math.floor((boat.rotorAngle + Math.PI / 8) / (Math.PI / 4));
+        return boat.brushFlipped === (sector % 2 !== 0);
       }
 
       function drawBoat(dt) {
@@ -554,6 +565,14 @@
           shake = Math.max(0, shake - dt * 2);
           if (Math.hypot(ax, ay) > 0) score += dt * 2;
         }
+
+        const connected = brushConnectionIsCorrect();
+        connectionNode.textContent = connected ? "CORRECT" : "FLIP NEEDED";
+        connectionNode.style.color = connected ? "#74ecf1" : "#ffad76";
+        if (running && !connected) {
+          shake = Math.min(1, shake + dt);
+          score = Math.max(0, score - dt * 6);
+        }
         distance += dt * (Math.hypot(ax, ay) > 0 ? 10 : 1);
         distanceNode.textContent = `${Math.floor(distance)} m`;
         scoreNode.textContent = `${Math.floor(score)}`;
@@ -587,6 +606,10 @@
           event.preventDefault();
           if (running) keys.add(key);
         }
+        if (key === "f" && running && !event.repeat) {
+          event.preventDefault();
+          boat.brushFlipped = !boat.brushFlipped;
+        }
       });
       window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
       window.addEventListener("blur", () => keys.clear());
@@ -596,6 +619,9 @@
         overlay.classList.add("hidden");
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
+        boat.brushFlipped = false;
+        connectionNode.textContent = "CORRECT";
+        connectionNode.style.color = "#74ecf1";
         canvas.focus();
       });
 
