@@ -294,6 +294,7 @@
         <span>ACTIVE ROUTE</span><strong id="active-route">CENTER</strong>
         <span>ACTIVE UNIT</span><strong id="active-unit">01</strong>
         <span>LEVEL</span><strong id="level-node">01</strong>
+        <span>SPEED MODE</span><strong id="speed-mode-node">CRUISE</strong>
         <span>TIME LEFT</span><strong id="timer-node">02:00</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
@@ -310,7 +311,7 @@
         <div class="battery-warning" id="battery-warning" role="status" aria-live="polite"></div>
       </div>
     </div>
-    <div class="hint">WASD / arrows to steer · Shift is a costly dash · 1–3 select unit · F flips selected brushes quickly</div>
+    <div class="hint">WASD / arrows to steer · Shift dash requires 18% drive, 12% brush & 35% flow · 1–3 select · F flips</div>
     <div class="collision-feedback" id="collision-feedback" role="status" aria-live="polite">ICEBERG CONTACT!</div>
     <div class="overlay" id="overlay">
       <section class="card">
@@ -343,6 +344,7 @@
       const activeRouteNode = document.getElementById("active-route");
       const activeUnitNode = document.getElementById("active-unit");
       const levelNode = document.getElementById("level-node");
+      const speedModeNode = document.getElementById("speed-mode-node");
       const timerNode = document.getElementById("timer-node");
       const collisionFeedback = document.getElementById("collision-feedback");
       const levelResults = document.getElementById("level-results");
@@ -383,6 +385,8 @@
       let energyEventTimer = 0;
       let energyEventIndex = 0;
       let energyEventActive = "";
+      let speedMode = "CRUISE";
+      let batteryLockout = false;
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
       let currentLevel = 1;
@@ -957,8 +961,18 @@
 
         const moving = magnitude > 0;
         const dashRequested = keys.has("shift") && moving;
-        const targetSpeed = dashRequested ? 280 : 150;
-        const dashSpeed = targetSpeed === 280;
+        const canDash = driveBattery > 18 && brushBattery > 12 && currentFlow > 35;
+        const dashSpeed = dashRequested && canDash;
+        const targetSpeed = dashSpeed ? 280 : 150;
+        speedMode = dashSpeed ? "DASH" : driveBattery < 35 ? "ECONOMY" : "CRUISE";
+        if (dashRequested && !canDash) {
+          batteryWarning.textContent = "DASH LOCKED: INSUFFICIENT ENERGY";
+          batteryWarning.classList.add("visible");
+        }
+        const speedLabel = speedMode === "DASH" ? "DASH" : speedMode === "ECONOMY" ? "ECONOMY" : "CRUISE";
+        batteryWarning.dataset.speedMode = speedLabel;
+        speedModeNode.textContent = speedLabel;
+        speedModeNode.style.color = speedMode === "DASH" ? "#ffad76" : speedMode === "ECONOMY" ? "#ff6f61" : "#74ecf1";
         energyEventTimer -= dt;
         if (energyEventTimer <= 0) {
           energyEventIndex = (energyEventIndex + 1) % 4;
@@ -977,13 +991,14 @@
         const currentSurge = energyEventIndex === 2;
         const driveDrain = dashSpeed
           ? dt * (7.5 + (coldSnap ? 2.8 : 0))
-          : moving ? dt * (1.1 + (coldSnap ? 2.8 : 0)) : dt * 0.12;
+          : moving ? dt * (1.1 + (coldSnap ? 2.8 : 0) + (speedMode === "ECONOMY" ? 0.35 : 0)) : dt * 0.12;
         driveBattery = Math.max(0, driveBattery - driveDrain);
         if (dashSpeed && dashWarningTimer <= 0) {
           batteryWarning.textContent = "HIGH-SPEED DASH: BATTERY COST +6.8";
           batteryWarning.classList.add("visible");
           dashWarningTimer = 0.9;
         }
+        batteryLockout = driveBattery <= 8 || brushBattery <= 8 || currentFlow <= 15;
         if (dashWarningTimer > 0) {
           dashWarningTimer -= dt;
           if (dashWarningTimer <= 0) batteryWarning.classList.remove("visible");
@@ -1008,14 +1023,22 @@
         } else if (brushBattery <= 20) {
           batteryWarning.textContent = "LOW BRUSH BATTERY: ALIGN AND FLIP";
           batteryWarning.classList.add("visible");
+        } else if (batteryLockout) {
+          batteryWarning.textContent = "ENERGY LOCKOUT: MOVEMENT LIMITED";
+          batteryWarning.classList.add("visible");
         } else if (dashWarningTimer <= 0) {
           batteryWarning.classList.remove("visible");
         }
 
         updateBatteryIndicators();
 
-        const powerFactor = 0.12 + driveBattery / 115;
-        const effectiveSpeed = Math.min(targetSpeed, speed * powerFactor);
+        const movementReserve = Math.min(driveBattery / 100, brushBattery / 100, currentFlow / 100);
+        const powerFactor = batteryLockout
+          ? 0.18
+          : 0.28 + movementReserve * 0.72;
+        const effectiveSpeed = batteryLockout
+          ? Math.min(targetSpeed, 42)
+          : Math.min(targetSpeed, speed * powerFactor);
         boat.vx += ax * effectiveSpeed * dt;
         boat.vy += ay * effectiveSpeed * dt;
         boat.vx *= Math.pow(0.001, dt);
@@ -1230,6 +1253,8 @@
           unit.flywheelAngle = i * 0.3;
         });
         activeUnitNode.textContent = "01";
+        speedModeNode.textContent = "CRUISE";
+        speedModeNode.style.color = "#74ecf1";
         activeRoute = 1;
         activeRouteNode.textContent = "CENTER";
         distance = 0;
@@ -1241,6 +1266,8 @@
         energyEventIndex = -1;
         energyEventActive = "";
         dashWarningTimer = 0;
+        batteryLockout = false;
+        speedMode = "CRUISE";
         batteryWarning.classList.remove("visible");
         collisionCount = 0;
         offRouteTime = 0;
