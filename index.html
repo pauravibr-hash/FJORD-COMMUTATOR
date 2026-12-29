@@ -243,6 +243,35 @@
       display: none;
     }
 
+    .victory-summary {
+      display: none;
+      margin: 0 0 18px;
+      padding: 12px;
+      border: 1px solid rgba(116, 236, 241, 0.28);
+      border-radius: 12px;
+      background: rgba(116, 236, 241, 0.08);
+      color: #dffbfb;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .victory-summary.visible {
+      display: block;
+    }
+
+    .restart-row {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .restart-row button.secondary {
+      background: transparent;
+      color: var(--cyan);
+      border: 1px solid rgba(116, 236, 241, 0.45);
+      box-shadow: none;
+    }
+
     .result-item {
       padding: 10px 6px;
       border: 1px solid rgba(170, 236, 241, 0.16);
@@ -317,14 +346,18 @@
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
-        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. The fast rotors require precise brush flips near each commutator switch. Maintain <strong>DIRECT CURRENT</strong> continuously—“FLIP NOW” means the brush contact is outside its accurate range.</p>
+        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. The fast rotors require precise brush flips near each commutator switch. Maintain <strong>DIRECT CURRENT</strong> continuously and conserve both batteries through the final route.</p>
         <div class="level-results" id="level-results" hidden>
           <div class="result-item"><span>OVERALL</span><strong id="overall-grade">A</strong></div>
           <div class="result-item"><span>NAVIGATION</span><strong id="navigation-grade">A</strong></div>
           <div class="result-item"><span>ALIGNMENT</span><strong id="alignment-grade">A</strong></div>
           <div class="result-item"><span>BATTERY</span><strong id="battery-grade">A</strong></div>
         </div>
-        <button id="start">Begin passage</button>
+        <div class="victory-summary" id="victory-summary"></div>
+        <div class="restart-row">
+          <button id="start">Begin passage</button>
+          <button id="restart-campaign" class="secondary" hidden>Restart campaign</button>
+        </div>
       </section>
     </div>
   </main>
@@ -348,6 +381,8 @@
       const timerNode = document.getElementById("timer-node");
       const collisionFeedback = document.getElementById("collision-feedback");
       const levelResults = document.getElementById("level-results");
+      const victorySummary = document.getElementById("victory-summary");
+      const restartCampaignButton = document.getElementById("restart-campaign");
       const overallGradeNode = document.getElementById("overall-grade");
       const navigationGradeNode = document.getElementById("navigation-grade");
       const alignmentGradeNode = document.getElementById("alignment-grade");
@@ -392,6 +427,7 @@
       let currentLevel = 1;
       let unlockedLevel = 1;
       let levelPending = false;
+      const completedLevels = [];
       let selectedUnit = 0;
       let boats = [
         { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false },
@@ -937,6 +973,8 @@
           running = false;
           keys.clear();
           levelResults.hidden = true;
+          victorySummary.classList.remove("visible");
+          restartCampaignButton.hidden = true;
           overlayTitle.textContent = "Time expired";
           overlayCopy.textContent = "The route window closed before reaching the destination.";
           startButton.textContent = "Retry route";
@@ -1103,10 +1141,17 @@
         distanceNode.textContent = `${Math.floor(distance)} m`;
         scoreNode.textContent = `${Math.floor(score)}`;
 
-        if (boat.y <= height * 0.36 && activeRoute !== -1) {
+        if (boat.y <= height * 0.36 && activeRoute !== -1 && connected) {
           running = false;
           keys.clear();
           showLevelResults();
+        } else if (boat.y <= height * 0.36 && activeRoute !== -1 && !connected) {
+          boat.y = height * 0.36 + 18;
+          boat.vy = 35;
+          currentFlow = Math.max(0, currentFlow - 12);
+          collisionFeedback.textContent = "DESTINATION LOCKED · MAINTAIN DIRECT CURRENT";
+          collisionFeedback.classList.add("visible");
+          feedbackTimer = 1.2;
         }
       }
 
@@ -1144,15 +1189,35 @@
           driveBattery > 10 &&
           brushBattery > 10 &&
           currentFlow > 35;
+        const finalRouteComplete = routeComplete && currentLevel === 3;
         if (routeComplete && currentLevel >= unlockedLevel) {
           unlockedLevel = Math.min(3, currentLevel + 1);
         }
-        overlayCopy.innerHTML = `Success! ${routeNames[activeRoute]} route cleared.<br><strong>${Math.floor(score)} points</strong> · ${collisionCount} collision${collisionCount === 1 ? "" : "s"} · ${Math.floor(distance)} m<br><strong>${performanceLabel} PERFORMANCE · ${overallScore}/100</strong><br>${routeComplete ? `Level ${currentLevel + 1} unlocked` : "Clear fewer collisions and maintain electrical control to unlock the next level"}`;
+        if (routeComplete) {
+          completedLevels[currentLevel - 1] = {
+            level: currentLevel,
+            performance: performanceLabel,
+            score: Math.round(overallScore),
+            route: routeNames[activeRoute]
+          };
+        }
+        overlayCopy.innerHTML = `Success! ${routeNames[activeRoute]} route cleared.<br><strong>${Math.floor(score)} points</strong> · ${collisionCount} collision${collisionCount === 1 ? "" : "s"} · ${Math.floor(distance)} m<br><strong>${performanceLabel} PERFORMANCE · ${overallScore}/100</strong><br>${finalRouteComplete ? "FINAL ROUTE COMPLETE — all systems stabilized" : routeComplete ? `Level ${currentLevel + 1} unlocked` : "Clear fewer collisions and maintain electrical control to unlock the next level"}`;
         overlayCopy.innerHTML += `<br>Time remaining: ${timerNode.textContent}`;
         levelPending = routeComplete;
-        startButton.textContent = routeComplete
-          ? `Start level ${Math.min(3, currentLevel + 1)}`
-          : "Retry level";
+        victorySummary.classList.toggle("visible", finalRouteComplete);
+        restartCampaignButton.hidden = !finalRouteComplete;
+        if (finalRouteComplete) {
+          const completed = completedLevels
+            .filter(Boolean)
+            .map(item => `Level ${item.level}: ${item.performance} (${item.score}/100) · ${item.route}`)
+            .join("<br>");
+          victorySummary.innerHTML = `<strong>CAMPAIGN COMPLETE</strong><br>Levels cleared: ${completedLevels.filter(Boolean).length}/3<br>${completed}`;
+        }
+        startButton.textContent = finalRouteComplete
+          ? "Run final route again"
+          : routeComplete
+            ? `Start level ${Math.min(3, currentLevel + 1)}`
+            : "Retry level";
         overlay.classList.remove("hidden");
       }
 
@@ -1233,6 +1298,7 @@
         if (levelPending) currentLevel = Math.min(3, unlockedLevel);
         levelPending = false;
         levelNode.textContent = `0${currentLevel}`;
+        levelNode.style.color = currentLevel === 3 ? "#ffad76" : "#edfaff";
         timeRemaining = Math.max(75, 120 - (currentLevel - 1) * 15);
         timerNode.textContent = `${String(Math.floor(timeRemaining / 60)).padStart(2, "0")}:${String(Math.floor(timeRemaining % 60)).padStart(2, "0")}`;
         timerNode.style.color = "#edfaff";
@@ -1255,6 +1321,11 @@
         activeUnitNode.textContent = "01";
         speedModeNode.textContent = "CRUISE";
         speedModeNode.style.color = "#74ecf1";
+        if (currentLevel === 3) {
+          batteryWarning.textContent = "FINAL ROUTE: CONSERVE BOTH BATTERIES";
+          batteryWarning.classList.add("visible");
+          dashWarningTimer = 1.6;
+        }
         activeRoute = 1;
         activeRouteNode.textContent = "CENTER";
         distance = 0;
@@ -1281,6 +1352,20 @@
         connectionNode.textContent = "CORRECT";
         connectionNode.style.color = "#74ecf1";
         canvas.focus();
+      });
+
+      restartCampaignButton.addEventListener("click", () => {
+        completedLevels.length = 0;
+        currentLevel = 1;
+        unlockedLevel = 1;
+        levelPending = false;
+        levelNode.textContent = "01";
+        overlayTitle.textContent = "Find the open water";
+        overlayCopy.textContent = "Navigate the west, center, or east fjord channel with three commutator units. Maintain direct current, conserve both batteries, and reach the final route.";
+        victorySummary.classList.remove("visible");
+        restartCampaignButton.hidden = true;
+        startButton.textContent = "Begin passage";
+        startButton.click();
       });
 
       resize();
