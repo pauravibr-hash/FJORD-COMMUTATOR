@@ -190,8 +190,8 @@
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
-        <h2>Find the open water</h2>
-        <p>Control the commutator unit through narrow channels. Press <strong>F</strong> to flip the brush contacts whenever the <strong>BRUSH LINK</strong> HUD says “FLIP NEEDED.” Alternating links keep the current correct as the rotor turns.</p>
+        <h2 id="overlay-title">Find the open water</h2>
+        <p id="overlay-copy">Control the commutator unit through narrow channels. Press <strong>F</strong> to flip the brush contacts whenever the <strong>BRUSH LINK</strong> HUD says “FLIP NEEDED.” Alternating links keep the current correct as the rotor turns.</p>
         <button id="start">Begin passage</button>
       </section>
     </div>
@@ -203,6 +203,8 @@
       const ctx = canvas.getContext("2d");
       const overlay = document.getElementById("overlay");
       const startButton = document.getElementById("start");
+      const overlayTitle = document.getElementById("overlay-title");
+      const overlayCopy = document.getElementById("overlay-copy");
       const distanceNode = document.getElementById("distance");
       const scoreNode = document.getElementById("score");
       const connectionNode = document.getElementById("connection");
@@ -210,6 +212,7 @@
       const keys = new Set();
       const flakes = [];
       const floes = [];
+      const obstacles = [];
       let width = 0;
       let height = 0;
       let dpr = 1;
@@ -259,6 +262,7 @@
         const random = seededRandom(714);
         flakes.length = 0;
         floes.length = 0;
+        obstacles.length = 0;
         for (let i = 0; i < 95; i++) {
           flakes.push({
             x: random() * width,
@@ -283,6 +287,20 @@
             vertices: Array.from({ length: 7 }, () => 0.82 + random() * 0.25)
           });
         }
+
+        const obstacleRows = [0.66, 0.53, 0.43];
+        obstacleRows.forEach((position, i) => {
+          const y = height * position;
+          const center = channelCenter(y);
+          const offset = i % 2 === 0 ? -1 : 1;
+          obstacles.push({
+            x: center + offset * channelWidth(y) * 0.19,
+            y,
+            radius: Math.max(13, Math.min(24, width * 0.018)),
+            vx: (i % 2 === 0 ? 1 : -1) * (7 + i * 2),
+            angle: random() * Math.PI
+          });
+        });
       }
 
       function drawSky() {
@@ -408,9 +426,40 @@
         ctx.restore();
       }
 
+      function drawObstacles(dt) {
+        obstacles.forEach(obstacle => {
+          obstacle.x += obstacle.vx * dt;
+          const halfChannel = channelWidth(obstacle.y) * 0.5;
+          const center = channelCenter(obstacle.y);
+          if (obstacle.x < center - halfChannel + obstacle.radius ||
+              obstacle.x > center + halfChannel - obstacle.radius) {
+            obstacle.vx *= -1;
+          }
+          obstacle.angle += dt * 0.14;
+
+          ctx.save();
+          ctx.translate(obstacle.x, obstacle.y);
+          ctx.rotate(obstacle.angle);
+          ctx.fillStyle = "#eaf3f3";
+          ctx.strokeStyle = "#6f9aa5";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-obstacle.radius, -obstacle.radius * 0.25);
+          ctx.lineTo(-obstacle.radius * 0.35, -obstacle.radius);
+          ctx.lineTo(obstacle.radius * 0.55, -obstacle.radius * 0.72);
+          ctx.lineTo(obstacle.radius, obstacle.radius * 0.18);
+          ctx.lineTo(obstacle.radius * 0.25, obstacle.radius);
+          ctx.lineTo(-obstacle.radius * 0.72, obstacle.radius * 0.64);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
       function drawCommutatorUnit(dt) {
         const moving = running && (keys.size > 0);
-        const rotorSpeed = moving ? 3.8 : 1.1;
+        const rotorSpeed = moving ? 1.8 : 0.45;
         boat.rotorAngle += dt * rotorSpeed;
 
         ctx.save();
@@ -558,6 +607,21 @@
         const targetAngle = Math.atan2(boat.vx, -boat.vy);
         boat.angle += (targetAngle - boat.angle) * Math.min(1, dt * 7);
 
+        obstacles.forEach(obstacle => {
+          const dx = boat.x - obstacle.x;
+          const dy = boat.y - obstacle.y;
+          const hitRadius = obstacle.radius + 13;
+          if (dx * dx + dy * dy < hitRadius * hitRadius) {
+            const magnitude = Math.hypot(dx, dy) || 1;
+            boat.x += dx / magnitude * 32;
+            boat.y += dy / magnitude * 32;
+            boat.vx *= -0.35;
+            boat.vy *= -0.35;
+            shake = 1;
+            score = Math.max(0, score - 12);
+          }
+        });
+
         if (!insideChannel(boat.x, boat.y)) {
           shake = Math.min(1, shake + dt * 2.5);
           score = Math.max(0, score - Math.ceil(dt * 4));
@@ -576,6 +640,15 @@
         distance += dt * (Math.hypot(ax, ay) > 0 ? 10 : 1);
         distanceNode.textContent = `${Math.floor(distance)} m`;
         scoreNode.textContent = `${Math.floor(score)}`;
+
+        if (boat.y <= height * 0.36) {
+          running = false;
+          keys.clear();
+          overlayTitle.textContent = "Route complete";
+          overlayCopy.innerHTML = "Success! The commutator unit reached the fjord terminus with a maintained electrical connection.";
+          startButton.textContent = "Run again";
+          overlay.classList.remove("hidden");
+        }
       }
 
       function frame(now) {
@@ -588,6 +661,7 @@
         }
         drawSky();
         drawFjord();
+        drawObstacles(dt);
         drawBoat(dt);
         drawSnow(dt);
         ctx.restore();
@@ -619,7 +693,11 @@
         overlay.classList.add("hidden");
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
+        boat.vx = 0;
+        boat.vy = 0;
         boat.brushFlipped = false;
+        distance = 0;
+        score = 0;
         connectionNode.textContent = "CORRECT";
         connectionNode.style.color = "#74ecf1";
         canvas.focus();
