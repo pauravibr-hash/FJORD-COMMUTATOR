@@ -100,6 +100,43 @@
       text-align: right;
     }
 
+    .battery {
+      display: grid;
+      grid-template-columns: 84px 1fr 34px;
+      gap: 8px;
+      align-items: center;
+      grid-column: 1 / -1;
+    }
+
+    .battery-label {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .battery-track {
+      height: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(170, 236, 241, 0.22);
+      border-radius: 999px;
+      background: rgba(2, 15, 22, 0.7);
+    }
+
+    .battery-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #53cfae, #74ecf1);
+      transition: width 180ms ease, background 180ms ease;
+    }
+
+    .battery-value {
+      color: var(--ink);
+      font-size: 11px;
+      font-weight: 700;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
     .hint {
       position: absolute;
       left: 50%;
@@ -184,6 +221,16 @@
         <span>BRUSH LINK</span><strong id="connection">CORRECT</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
+        <div class="battery">
+          <span class="battery-label">DRIVE BATTERY</span>
+          <div class="battery-track"><div class="battery-fill" id="drive-battery-fill"></div></div>
+          <span class="battery-value" id="drive-battery-value">100%</span>
+        </div>
+        <div class="battery">
+          <span class="battery-label">BRUSH BATTERY</span>
+          <div class="battery-track"><div class="battery-fill" id="brush-battery-fill"></div></div>
+          <span class="battery-value" id="brush-battery-value">100%</span>
+        </div>
       </div>
     </div>
     <div class="hint">WASD / arrows to steer · F to flip brush contacts · stay in the blue channel</div>
@@ -208,6 +255,10 @@
       const distanceNode = document.getElementById("distance");
       const scoreNode = document.getElementById("score");
       const connectionNode = document.getElementById("connection");
+      const driveBatteryFill = document.getElementById("drive-battery-fill");
+      const driveBatteryValue = document.getElementById("drive-battery-value");
+      const brushBatteryFill = document.getElementById("brush-battery-fill");
+      const brushBatteryValue = document.getElementById("brush-battery-value");
 
       const keys = new Set();
       const flakes = [];
@@ -221,6 +272,8 @@
       let distance = 0;
       let score = 0;
       let shake = 0;
+      let driveBattery = 100;
+      let brushBattery = 100;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, brushFlipped: false };
 
       function resize() {
@@ -595,6 +648,14 @@
           ay /= magnitude;
         }
 
+        const moving = magnitude > 0;
+        if (moving) driveBattery = Math.max(0, driveBattery - dt * 1.25);
+        const connected = brushConnectionIsCorrect();
+        if (running && connected) brushBattery = Math.max(0, brushBattery - dt * 0.55);
+        if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * 2.2);
+
+        updateBatteryIndicators();
+
         boat.vx += ax * speed * dt;
         boat.vy += ay * speed * dt;
         boat.vx *= Math.pow(0.001, dt);
@@ -630,7 +691,6 @@
           if (Math.hypot(ax, ay) > 0) score += dt * 2;
         }
 
-        const connected = brushConnectionIsCorrect();
         connectionNode.textContent = connected ? "CORRECT" : "FLIP NEEDED";
         connectionNode.style.color = connected ? "#74ecf1" : "#ffad76";
         if (running && !connected) {
@@ -649,6 +709,23 @@
           startButton.textContent = "Run again";
           overlay.classList.remove("hidden");
         }
+      }
+
+      function updateBatteryIndicators() {
+        const driveLevel = Math.ceil(driveBattery);
+        const brushLevel = Math.ceil(brushBattery);
+        driveBatteryFill.style.width = `${driveLevel}%`;
+        brushBatteryFill.style.width = `${brushLevel}%`;
+        driveBatteryValue.textContent = `${driveLevel}%`;
+        brushBatteryValue.textContent = `${brushLevel}%`;
+
+        const setBatteryState = (fill, value, level) => {
+          const color = level > 45 ? "#74ecf1" : level > 20 ? "#ffad76" : "#ff6f61";
+          fill.style.background = color;
+          value.style.color = color;
+        };
+        setBatteryState(driveBatteryFill, driveBatteryValue, driveLevel);
+        setBatteryState(brushBatteryFill, brushBatteryValue, brushLevel);
       }
 
       function frame(now) {
@@ -698,6 +775,9 @@
         boat.brushFlipped = false;
         distance = 0;
         score = 0;
+        driveBattery = 100;
+        brushBattery = 100;
+        updateBatteryIndicators();
         connectionNode.textContent = "CORRECT";
         connectionNode.style.color = "#74ecf1";
         canvas.focus();
