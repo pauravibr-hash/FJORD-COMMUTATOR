@@ -294,6 +294,7 @@
         <span>ACTIVE ROUTE</span><strong id="active-route">CENTER</strong>
         <span>ACTIVE UNIT</span><strong id="active-unit">01</strong>
         <span>LEVEL</span><strong id="level-node">01</strong>
+        <span>TIME LEFT</span><strong id="timer-node">02:00</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
         <div class="battery">
@@ -341,6 +342,7 @@
       const activeRouteNode = document.getElementById("active-route");
       const activeUnitNode = document.getElementById("active-unit");
       const levelNode = document.getElementById("level-node");
+      const timerNode = document.getElementById("timer-node");
       const collisionFeedback = document.getElementById("collision-feedback");
       const levelResults = document.getElementById("level-results");
       const navigationGradeNode = document.getElementById("navigation-grade");
@@ -362,6 +364,7 @@
       let running = false;
       let lastTime = performance.now();
       let elapsedTime = 0;
+      let timeRemaining = 120;
       let distance = 0;
       let score = 0;
       let shake = 0;
@@ -902,9 +905,25 @@
         const dashRequested = keys.has("shift") && moving;
         const targetSpeed = dashRequested ? 280 : 150;
         const dashSpeed = targetSpeed === 280;
+        energyEventTimer -= dt;
+        if (energyEventTimer <= 0) {
+          energyEventIndex = (energyEventIndex + 1) % 4;
+          energyEventTimer = 8 + energyEventIndex * 2;
+          energyEventActive = [
+            "COLD SNAP: EXTRA DRIVE DRAIN",
+            "BRUSH ARC: EXTRA BRUSH DRAIN",
+            "CURRENT SURGE: FLOW DRIFT",
+            "CALM WIND: NORMAL CONSUMPTION"
+          ][energyEventIndex];
+          batteryWarning.textContent = energyEventActive;
+          batteryWarning.classList.add("visible");
+        }
+        const coldSnap = energyEventIndex === 0;
+        const brushArc = energyEventIndex === 1;
+        const currentSurge = energyEventIndex === 2;
         const driveDrain = dashSpeed
-          ? dt * 7.5
-          : moving ? dt * 1.1 : dt * 0.12;
+          ? dt * (7.5 + (coldSnap ? 2.8 : 0))
+          : moving ? dt * (1.1 + (coldSnap ? 2.8 : 0)) : dt * 0.12;
         driveBattery = Math.max(0, driveBattery - driveDrain);
         if (dashSpeed && dashWarningTimer <= 0) {
           batteryWarning.textContent = "HIGH-SPEED DASH: BATTERY COST +6.8";
@@ -918,13 +937,13 @@
         const connected = brushConnectionIsCorrect();
         if (connected) alignmentTime += dt;
         else misalignmentTime += dt;
-        if (running && connected) brushBattery = Math.max(0, brushBattery - dt * 0.55);
-        if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * 2.2);
+        if (running && connected) brushBattery = Math.max(0, brushBattery - dt * (0.55 + (brushArc ? 3.2 : 0)));
+        if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * (2.2 + (brushArc ? 3.2 : 0)));
 
         if (moving && connected) {
-          currentFlow = Math.min(100, currentFlow + dt * 4.5);
+          currentFlow = Math.min(100, currentFlow + dt * (currentSurge ? 1.2 : 4.5));
         } else if (running) {
-          currentFlow = Math.max(0, currentFlow - dt * (connected ? 0.35 : 7));
+          currentFlow = Math.max(0, currentFlow - dt * (connected ? (currentSurge ? 2.8 : 0.35) : 7));
         }
         currentFlowNode.textContent = `${Math.ceil(currentFlow)}%`;
         currentFlowNode.style.color = currentFlow > 35 ? "#74ecf1" : "#ffad76";
@@ -1151,6 +1170,11 @@
         driveBattery = 100;
         brushBattery = 100;
         currentFlow = 100;
+        energyEventTimer = 0;
+        energyEventIndex = -1;
+        energyEventActive = "";
+        dashWarningTimer = 0;
+        batteryWarning.classList.remove("visible");
         collisionCount = 0;
         offRouteTime = 0;
         alignmentTime = 0;
