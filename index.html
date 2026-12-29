@@ -220,6 +220,7 @@
         <span>UNIT</span><strong>COMMUTATOR-07</strong>
         <span>BRUSH LINK</span><strong id="connection">CORRECT</strong>
         <span>CURRENT FLOW</span><strong id="current-flow">100%</strong>
+        <span>PATHWAY</span><strong id="route-name">CENTRE</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
         <div class="battery">
@@ -257,6 +258,7 @@
       const scoreNode = document.getElementById("score");
       const connectionNode = document.getElementById("connection");
       const currentFlowNode = document.getElementById("current-flow");
+      const routeNameNode = document.getElementById("route-name");
       const driveBatteryFill = document.getElementById("drive-battery-fill");
       const driveBatteryValue = document.getElementById("drive-battery-value");
       const brushBatteryFill = document.getElementById("brush-battery-fill");
@@ -277,6 +279,7 @@
       let driveBattery = 100;
       let brushBattery = 100;
       let currentFlow = 100;
+      let activeRoute = 1;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false };
 
       function resize() {
@@ -293,17 +296,27 @@
         }
       }
 
-      function channelCenter(y) {
+      function channelCenter(y, route = activeRoute) {
         const t = y / height;
-        return width * (0.5 + 0.10 * Math.sin(t * 9.5) + 0.055 * Math.sin(t * 19.0));
+        const routeOffsets = [-0.17, 0, 0.17];
+        const bend = 0.045 * Math.sin(t * 11.5) + 0.025 * Math.sin(t * 23);
+        return width * (0.5 + routeOffsets[route] + bend);
       }
 
       function channelWidth(y) {
-        return Math.max(86, width * 0.095) + 18 * Math.sin(y * 0.018);
+        return Math.max(70, width * 0.075) + 12 * Math.sin(y * 0.018);
       }
 
       function insideChannel(x, y) {
-        return Math.abs(x - channelCenter(y)) < channelWidth(y) * 0.5;
+        return [0, 1, 2].some(route =>
+          Math.abs(x - channelCenter(y, route)) < channelWidth(y) * 0.5
+        );
+      }
+
+      function nearestRoute(x, y) {
+        return [0, 1, 2].reduce((nearest, route) =>
+          Math.abs(x - channelCenter(y, route)) <
+          Math.abs(x - channelCenter(y, nearest)) ? route : nearest, 0);
       }
 
       function seededRandom(seed) {
@@ -344,16 +357,18 @@
           });
         }
 
-        const obstacleRows = [0.66, 0.53, 0.43];
+        const obstacleRows = [0.72, 0.63, 0.55, 0.47, 0.40];
         obstacleRows.forEach((position, i) => {
           const y = height * position;
-          const center = channelCenter(y);
+          const route = i % 3;
+          const center = channelCenter(y, route);
           const offset = i % 2 === 0 ? -1 : 1;
           obstacles.push({
-            x: center + offset * channelWidth(y) * 0.19,
+            route,
+            x: center + offset * channelWidth(y) * 0.20,
             y,
-            radius: Math.max(13, Math.min(24, width * 0.018)),
-            vx: (i % 2 === 0 ? 1 : -1) * (7 + i * 2),
+            radius: Math.max(11, Math.min(22, width * 0.015)),
+            vx: (i % 2 === 0 ? 1 : -1) * (5 + i),
             angle: random() * Math.PI
           });
         });
@@ -404,42 +419,27 @@
           ctx.fillRect(x, y, 3 + random() * 22, 1 + random() * 3);
         }
 
-        ctx.beginPath();
-        ctx.moveTo(0, height);
-        ctx.lineTo(0, height * 0.34);
-        for (let y = height * 0.34; y <= height; y += 10) {
-          ctx.lineTo(channelCenter(y) - channelWidth(y) * 0.5, y);
-        }
-        ctx.lineTo(channelCenter(height), height);
-        ctx.closePath();
-        ctx.fillStyle = "#eef7f7";
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(width, height);
-        ctx.lineTo(width, height * 0.34);
-        for (let y = height * 0.34; y <= height; y += 10) {
-          ctx.lineTo(channelCenter(y) + channelWidth(y) * 0.5, y);
-        }
-        ctx.lineTo(channelCenter(height), height);
-        ctx.closePath();
-        ctx.fill();
-
         const water = ctx.createLinearGradient(0, height * 0.34, 0, height);
         water.addColorStop(0, "#5ea4ad");
         water.addColorStop(0.5, "#1e5968");
         water.addColorStop(1, "#0d3548");
-        ctx.beginPath();
-        ctx.moveTo(channelCenter(height * 0.34) - channelWidth(height * 0.34) * 0.5, height * 0.34);
-        for (let y = height * 0.34; y <= height; y += 8) {
-          ctx.lineTo(channelCenter(y) - channelWidth(y) * 0.5, y);
-        }
-        for (let y = height; y >= height * 0.34; y -= 8) {
-          ctx.lineTo(channelCenter(y) + channelWidth(y) * 0.5, y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = water;
-        ctx.fill();
+
+        [0, 1, 2].forEach(route => {
+          ctx.beginPath();
+          ctx.moveTo(channelCenter(height * 0.34, route) - channelWidth(height * 0.34) * 0.5, height * 0.34);
+          for (let y = height * 0.34; y <= height; y += 8) {
+            ctx.lineTo(channelCenter(y, route) - channelWidth(y) * 0.5, y);
+          }
+          for (let y = height; y >= height * 0.34; y -= 8) {
+            ctx.lineTo(channelCenter(y, route) + channelWidth(y) * 0.5, y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = water;
+          ctx.fill();
+          ctx.strokeStyle = "rgba(238, 247, 247, 0.76)";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        });
 
         ctx.save();
         ctx.globalAlpha = 0.35;
@@ -447,14 +447,16 @@
         ctx.lineWidth = 1;
         for (let i = 0; i < 18; i++) {
           const y = height * 0.38 + i * height * 0.035;
-          ctx.beginPath();
-          ctx.moveTo(channelCenter(y) - channelWidth(y) * 0.36, y);
-          ctx.bezierCurveTo(
-            channelCenter(y) - 20, y - 9,
-            channelCenter(y) + 22, y + 9,
-            channelCenter(y) + channelWidth(y) * 0.36, y
-          );
-          ctx.stroke();
+          [0, 1, 2].forEach(route => {
+            ctx.beginPath();
+            ctx.moveTo(channelCenter(y, route) - channelWidth(y) * 0.36, y);
+            ctx.bezierCurveTo(
+              channelCenter(y, route) - 20, y - 9,
+              channelCenter(y, route) + 22, y + 9,
+              channelCenter(y, route) + channelWidth(y) * 0.36, y
+            );
+            ctx.stroke();
+          });
         }
         ctx.restore();
 
@@ -486,7 +488,7 @@
         obstacles.forEach(obstacle => {
           obstacle.x += obstacle.vx * dt;
           const halfChannel = channelWidth(obstacle.y) * 0.5;
-          const center = channelCenter(obstacle.y);
+          const center = channelCenter(obstacle.y, obstacle.route);
           if (obstacle.x < center - halfChannel + obstacle.radius ||
               obstacle.x > center + halfChannel - obstacle.radius) {
             obstacle.vx *= -1;
@@ -701,6 +703,8 @@
 
         const targetAngle = Math.atan2(boat.vx, -boat.vy);
         boat.angle += (targetAngle - boat.angle) * Math.min(1, dt * 7);
+        activeRoute = nearestRoute(boat.x, boat.y);
+        routeNameNode.textContent = ["LEFT", "CENTRE", "RIGHT"][activeRoute];
 
         obstacles.forEach(obstacle => {
           const dx = boat.x - obstacle.x;
@@ -802,6 +806,7 @@
       startButton.addEventListener("click", () => {
         running = true;
         overlay.classList.add("hidden");
+        activeRoute = 1;
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
         boat.vx = 0;
