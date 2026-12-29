@@ -308,13 +308,13 @@
         <div class="battery-warning" id="battery-warning" role="status" aria-live="polite"></div>
       </div>
     </div>
-    <div class="hint">WASD / arrows to steer · 1–3 to select unit · F to flip selected brushes · keep current flow above 35%</div>
+    <div class="hint">WASD / arrows to steer · Shift is a costly dash · 1–3 select unit · F flips selected brushes</div>
     <div class="collision-feedback" id="collision-feedback" role="status" aria-live="polite">ICEBERG CONTACT!</div>
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
-        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. Use <strong>1–3</strong> to select a unit and <strong>F</strong> to flip its brushes whenever <strong>BRUSH LINK</strong> says “FLIP NEEDED.” Keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
+        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. Use <strong>1–3</strong> to select a unit and <strong>F</strong> to flip its brushes whenever <strong>BRUSH LINK</strong> says “FLIP NEEDED.” Reserve <strong>Shift</strong> for emergencies—the dash drains the drive battery rapidly.</p>
         <div class="level-results" id="level-results" hidden>
           <div class="result-item"><span>NAVIGATION</span><strong id="navigation-grade">A</strong></div>
           <div class="result-item"><span>ALIGNMENT</span><strong id="alignment-grade">A</strong></div>
@@ -373,7 +373,6 @@
       let feedbackTimer = 0;
       let invulnerableUntil = 0;
       let dashWarningTimer = 0;
-      let previousSpeed = 0;
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
       let selectedUnit = 0;
@@ -811,7 +810,7 @@
       }
 
       function update(dt) {
-        const speed = 175;
+        const speed = 150;
         let ax = 0;
         let ay = 0;
         if (keys.has("arrowleft") || keys.has("a")) ax -= 1;
@@ -826,7 +825,22 @@
         }
 
         const moving = magnitude > 0;
-        if (moving) driveBattery = Math.max(0, driveBattery - dt * 1.25);
+        const dashRequested = keys.has("shift") && moving;
+        const targetSpeed = dashRequested ? 280 : 150;
+        const dashSpeed = targetSpeed === 280;
+        const driveDrain = dashSpeed
+          ? dt * 7.5
+          : moving ? dt * 1.1 : dt * 0.12;
+        driveBattery = Math.max(0, driveBattery - driveDrain);
+        if (dashSpeed && dashWarningTimer <= 0) {
+          batteryWarning.textContent = "HIGH-SPEED DASH: BATTERY COST +6.8";
+          batteryWarning.classList.add("visible");
+          dashWarningTimer = 0.9;
+        }
+        if (dashWarningTimer > 0) {
+          dashWarningTimer -= dt;
+          if (dashWarningTimer <= 0) batteryWarning.classList.remove("visible");
+        }
         const connected = brushConnectionIsCorrect();
         if (connected) alignmentTime += dt;
         else misalignmentTime += dt;
@@ -840,12 +854,22 @@
         }
         currentFlowNode.textContent = `${Math.ceil(currentFlow)}%`;
         currentFlowNode.style.color = currentFlow > 35 ? "#74ecf1" : "#ffad76";
+        if (driveBattery <= 20) {
+          batteryWarning.textContent = "LOW DRIVE BATTERY: REDUCE SPEED";
+          batteryWarning.classList.add("visible");
+        } else if (brushBattery <= 20) {
+          batteryWarning.textContent = "LOW BRUSH BATTERY: ALIGN AND FLIP";
+          batteryWarning.classList.add("visible");
+        } else if (dashWarningTimer <= 0) {
+          batteryWarning.classList.remove("visible");
+        }
 
         updateBatteryIndicators();
 
-        const powerFactor = 0.25 + driveBattery / 133;
-        boat.vx += ax * speed * powerFactor * dt;
-        boat.vy += ay * speed * powerFactor * dt;
+        const powerFactor = 0.12 + driveBattery / 115;
+        const effectiveSpeed = Math.min(targetSpeed, speed * powerFactor);
+        boat.vx += ax * effectiveSpeed * dt;
+        boat.vy += ay * effectiveSpeed * dt;
         boat.vx *= Math.pow(0.001, dt);
         boat.vy *= Math.pow(0.001, dt);
         boat.x += boat.vx * dt;
@@ -996,6 +1020,10 @@
           boat = boats[selectedUnit];
           activeUnitNode.textContent = `0${selectedUnit + 1}`;
           connectionNode.textContent = brushConnectionIsCorrect(boat) ? "CORRECT" : "FLIP NEEDED";
+        }
+        if (key === "shift" && running) {
+          event.preventDefault();
+          keys.add(key);
         }
         if (key === "f" && running && !event.repeat) {
           event.preventDefault();
