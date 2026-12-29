@@ -375,6 +375,9 @@
       let feedbackTimer = 0;
       let invulnerableUntil = 0;
       let dashWarningTimer = 0;
+      let energyEventTimer = 0;
+      let energyEventIndex = 0;
+      let energyEventActive = "";
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
       let currentLevel = 1;
@@ -820,7 +823,7 @@
       }
 
       function brushConnectionIsCorrect(unit = boat) {
-        const sector = Math.floor((unit.rotorAngle + Math.PI / 8) / (Math.PI / 4));
+        const sector = Math.floor((unit.rotorAngle + Math.PI / 16) / (Math.PI / 8));
         return unit.brushFlipped === (sector % 2 !== 0);
       }
 
@@ -996,7 +999,8 @@
         connectionNode.style.color = connected ? "#74ecf1" : "#ffad76";
         if (running && !connected) {
           shake = Math.min(1, shake + dt);
-          score = Math.max(0, score - dt * 6);
+          score = Math.max(0, score - dt * 10);
+          currentFlow = Math.max(0, currentFlow - dt * 9);
         }
         distance += dt * (Math.hypot(ax, ay) > 0 ? 10 : 1);
         distanceNode.textContent = `${Math.floor(distance)} m`;
