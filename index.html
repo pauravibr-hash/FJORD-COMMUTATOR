@@ -314,6 +314,7 @@
       let dpr = 1;
       let running = false;
       let lastTime = performance.now();
+      let elapsedTime = 0;
       let distance = 0;
       let score = 0;
       let shake = 0;
@@ -403,7 +404,7 @@
           });
         }
 
-        const obstacleRows = [0.70, 0.62, 0.54, 0.46, 0.38];
+        const obstacleRows = [0.72, 0.64, 0.56, 0.48, 0.40];
         obstacleRows.forEach((position, i) => {
           const y = height * position;
           const route = i % 3;
@@ -415,7 +416,14 @@
             route,
             radius: Math.max(11, Math.min(21, width * 0.016)),
             vx: (i % 2 === 0 ? 1 : -1) * (5 + i * 1.5),
-            angle: random() * Math.PI
+            vy: (i % 2 === 0 ? 1 : -1) * (2 + i * 0.35),
+            angle: random() * Math.PI,
+            spin: (i % 2 === 0 ? 1 : -1) * (0.08 + i * 0.025),
+            phase: random() * Math.PI * 2,
+            type: i % 3 === 0 ? "iceberg" : "drift",
+            driftAmplitude: 3 + i * 1.2,
+            changeAt: 8 + i * 3.2,
+            changePeriod: 10 + i * 2
           });
         });
       }
@@ -533,20 +541,33 @@
 
       function drawObstacles(dt) {
         obstacles.forEach(obstacle => {
+          if (elapsedTime >= obstacle.changeAt) {
+            obstacle.route = (obstacle.route + 1) % 3;
+            obstacle.type = obstacle.type === "iceberg" ? "drift" : "iceberg";
+            obstacle.x = channelCenter(obstacle.y, obstacle.route);
+            obstacle.vx *= -1;
+            obstacle.changeAt += obstacle.changePeriod;
+          }
           obstacle.x += obstacle.vx * dt;
+          obstacle.y += obstacle.vy * dt +
+            Math.sin(obstacle.phase + elapsedTime * 0.45) * obstacle.driftAmplitude * dt;
+          obstacle.phase += dt * 0.3;
           const halfChannel = channelWidth(obstacle.y) * 0.5;
           const center = channelCenter(obstacle.y, obstacle.route);
           if (obstacle.x < center - halfChannel + obstacle.radius ||
               obstacle.x > center + halfChannel - obstacle.radius) {
             obstacle.vx *= -1;
           }
-          obstacle.angle += dt * 0.14;
+          const routeTop = height * 0.34 + obstacle.radius;
+          const routeBottom = height - obstacle.radius;
+          if (obstacle.y < routeTop || obstacle.y > routeBottom) obstacle.vy *= -1;
+          obstacle.angle += dt * obstacle.spin;
 
           ctx.save();
           ctx.translate(obstacle.x, obstacle.y);
           ctx.rotate(obstacle.angle);
-          ctx.fillStyle = "#eaf3f3";
-          ctx.strokeStyle = "#6f9aa5";
+          ctx.fillStyle = obstacle.type === "iceberg" ? "#dff5f4" : "#edf7f7";
+          ctx.strokeStyle = obstacle.type === "iceberg" ? "#78aab6" : "#82adb5";
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(-obstacle.radius, -obstacle.radius * 0.25);
@@ -558,6 +579,16 @@
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+
+          if (obstacle.type === "iceberg") {
+            ctx.fillStyle = "rgba(80, 133, 149, 0.34)";
+            ctx.beginPath();
+            ctx.moveTo(-obstacle.radius * 0.55, -obstacle.radius * 0.15);
+            ctx.lineTo(obstacle.radius * 0.28, obstacle.radius * 0.82);
+            ctx.lineTo(obstacle.radius * 0.72, obstacle.radius * 0.12);
+            ctx.closePath();
+            ctx.fill();
+          }
           ctx.restore();
         });
       }
@@ -848,6 +879,7 @@
       function frame(now) {
         const dt = Math.min((now - lastTime) / 1000, 0.034);
         lastTime = now;
+        elapsedTime += dt;
 
         ctx.save();
         if (shake > 0) {
@@ -885,6 +917,8 @@
       startButton.addEventListener("click", () => {
         running = true;
         overlay.classList.add("hidden");
+        elapsedTime = 0;
+        buildScene();
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
         activeRoute = 1;
