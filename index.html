@@ -316,7 +316,7 @@
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
-        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. The rotors now turn faster, so watch <strong>BRUSH LINK</strong> closely and press <strong>F</strong> quickly whenever it says “FLIP NEEDED.” Reserve <strong>Shift</strong> for emergencies—the dash drains the drive battery rapidly.</p>
+        <p id="overlay-copy">Navigate the west, center, or east fjord channel with three commutator units. The fast rotors require precise brush flips near each commutator switch. Maintain <strong>DIRECT CURRENT</strong> continuously—“FLIP NOW” means the brush contact is outside its accurate range.</p>
         <div class="level-results" id="level-results" hidden>
           <div class="result-item"><span>OVERALL</span><strong id="overall-grade">A</strong></div>
           <div class="result-item"><span>NAVIGATION</span><strong id="navigation-grade">A</strong></div>
@@ -766,6 +766,10 @@
         unit.rotorAngle += dt * rotorSpeed;
         unit.flywheelAngle += dt * rotorSpeed * 1.35;
 
+        const accurateCurrent = directCurrentIsStable(unit);
+        if (moving && accurateCurrent) unit.currentStableTime = (unit.currentStableTime || 0) + dt;
+        else unit.currentStableTime = 0;
+
         ctx.save();
         ctx.translate(0, 8);
 
@@ -838,7 +842,7 @@
         ctx.restore();
 
         // Electrical contact flashes while the unit is being driven.
-        if (moving && brushConnectionIsCorrect(unit)) {
+        if (moving && accurateCurrent) {
           ctx.fillStyle = "rgba(116, 236, 241, 0.9)";
           ctx.beginPath();
           ctx.arc(-11, 2, 1.3 + Math.sin(unit.rotorAngle * 5) * 0.5, 0, Math.PI * 2);
@@ -858,7 +862,7 @@
         const sectorSize = Math.PI / 4;
         const phase = angularPhase % sectorSize;
         const nearSwitchPoint = phase < 0.06 || phase > sectorSize - 0.06;
-        return brushConnectionIsCorrect(unit) && (!nearSwitchPoint || unit.brushFlipped);
+        return brushConnectionIsCorrect(unit) && !nearSwitchPoint;
       }
 
       function drawBoat(dt, unit) {
@@ -984,8 +988,9 @@
           dashWarningTimer -= dt;
           if (dashWarningTimer <= 0) batteryWarning.classList.remove("visible");
         }
-        const connected = brushConnectionIsCorrect();
-        if (connected) alignmentTime += dt;
+        const connected = directCurrentIsStable();
+        const aligned = brushConnectionIsCorrect();
+        if (aligned) alignmentTime += dt;
         else misalignmentTime += dt;
         if (running && connected) brushBattery = Math.max(0, brushBattery - dt * (0.55 + (brushArc ? 3.2 : 0)));
         if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * (2.2 + (brushArc ? 3.2 : 0)));
@@ -1064,8 +1069,8 @@
           if (Math.hypot(ax, ay) > 0) score += dt * 2;
         }
 
-        connectionNode.textContent = connected ? "CORRECT" : "FLIP NEEDED";
-        connectionNode.style.color = connected ? "#74ecf1" : "#ffad76";
+        connectionNode.textContent = connected ? "DIRECT CURRENT" : "FLIP NOW";
+        connectionNode.style.color = connected ? "#74ecf1" : "#ff6f61";
         if (running && !connected) {
           shake = Math.min(1, shake + dt);
           score = Math.max(0, score - dt * 10);
@@ -1193,6 +1198,7 @@
         if (key === "f" && running && !event.repeat) {
           event.preventDefault();
           boat.brushFlipped = !boat.brushFlipped;
+          boat.currentStableTime = 0;
         }
       });
       window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
