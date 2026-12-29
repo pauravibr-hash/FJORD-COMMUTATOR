@@ -173,7 +173,7 @@
 </head>
 <body>
   <main class="game-shell">
-    <canvas id="fjord" aria-label="A frozen fjord with narrow open-water channels"></canvas>
+    <canvas id="fjord" tabindex="0" aria-label="A frozen fjord with narrow open-water channels"></canvas>
     <div class="hud">
       <div class="brand">
         <div class="eyebrow">Arctic Route 07</div>
@@ -529,6 +529,12 @@
         if (keys.has("arrowup") || keys.has("w")) ay -= 1;
         if (keys.has("arrowdown") || keys.has("s")) ay += 1;
 
+        const magnitude = Math.hypot(ax, ay);
+        if (magnitude > 1) {
+          ax /= magnitude;
+          ay /= magnitude;
+        }
+
         boat.vx += ax * speed * dt;
         boat.vy += ay * speed * dt;
         boat.vx *= Math.pow(0.001, dt);
@@ -579,7 +585,7 @@
         const key = event.key.toLowerCase();
         if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(key)) {
           event.preventDefault();
-          keys.add(key);
+          if (running) keys.add(key);
         }
       });
       window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
@@ -590,6 +596,7 @@
         overlay.classList.add("hidden");
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
+        canvas.focus();
       });
 
       resize();
