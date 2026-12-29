@@ -293,6 +293,7 @@
         <span>CURRENT FLOW</span><strong id="current-flow">100%</strong>
         <span>ACTIVE ROUTE</span><strong id="active-route">CENTER</strong>
         <span>ACTIVE UNIT</span><strong id="active-unit">01</strong>
+        <span>LEVEL</span><strong id="level-node">01</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
         <div class="battery">
@@ -339,6 +340,7 @@
       const currentFlowNode = document.getElementById("current-flow");
       const activeRouteNode = document.getElementById("active-route");
       const activeUnitNode = document.getElementById("active-unit");
+      const levelNode = document.getElementById("level-node");
       const collisionFeedback = document.getElementById("collision-feedback");
       const levelResults = document.getElementById("level-results");
       const navigationGradeNode = document.getElementById("navigation-grade");
@@ -375,6 +377,9 @@
       let dashWarningTimer = 0;
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
+      let currentLevel = 1;
+      let unlockedLevel = 1;
+      let levelPending = false;
       let selectedUnit = 0;
       let boats = [
         { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false },
@@ -471,16 +476,16 @@
             x: center + offset * channelWidth(y) * 0.22,
             y,
             route,
-            radius: Math.max(11, Math.min(21, width * 0.016)),
-            vx: (i % 2 === 0 ? 1 : -1) * (5 + i * 1.5),
-            vy: (i % 2 === 0 ? 1 : -1) * (2 + i * 0.35),
+            radius: Math.max(11, Math.min(21, width * 0.016)) * (1 + (currentLevel - 1) * 0.12),
+            vx: (i % 2 === 0 ? 1 : -1) * (5 + i * 1.5 + (currentLevel - 1) * 2),
+            vy: (i % 2 === 0 ? 1 : -1) * (2 + i * 0.35 + (currentLevel - 1) * 0.8),
             angle: random() * Math.PI,
             spin: (i % 2 === 0 ? 1 : -1) * (0.08 + i * 0.025),
             phase: random() * Math.PI * 2,
             type: i % 3 === 0 ? "iceberg" : "drift",
             driftAmplitude: 3 + i * 1.2,
             changeAt: 8 + i * 3.2,
-            changePeriod: 10 + i * 2
+            changePeriod: Math.max(5, 10 + i * 2 - (currentLevel - 1) * 2)
           });
         });
       }
@@ -958,8 +963,21 @@
         batteryGradeNode.textContent = gradeFor(batteryScore);
         levelResults.hidden = false;
         overlayTitle.textContent = "Route complete";
-        overlayCopy.innerHTML = `Success! ${routeNames[activeRoute]} route cleared.<br><strong>${Math.floor(score)} points</strong> · ${collisionCount} obstacle collision${collisionCount === 1 ? "" : "s"} · ${Math.floor(distance)} m`;
-        startButton.textContent = "Run again";
+        const electricalControlScore = (alignmentScore + batteryScore) / 2;
+        const routeComplete = collisionCount <= 3 &&
+          offRouteTime < 12 &&
+          electricalControlScore >= 55 &&
+          driveBattery > 10 &&
+          brushBattery > 10 &&
+          currentFlow > 35;
+        if (routeComplete && currentLevel >= unlockedLevel) {
+          unlockedLevel = Math.min(3, currentLevel + 1);
+        }
+        overlayCopy.innerHTML = `Success! ${routeNames[activeRoute]} route cleared.<br><strong>${Math.floor(score)} points</strong> · ${collisionCount} collision${collisionCount === 1 ? "" : "s"} · ${Math.floor(distance)} m<br>${routeComplete ? `Level ${currentLevel + 1} unlocked` : "Clear fewer collisions and maintain electrical control to unlock the next level"}`;
+        levelPending = routeComplete;
+        startButton.textContent = routeComplete
+          ? `Start level ${Math.min(3, currentLevel + 1)}`
+          : "Retry level";
         overlay.classList.remove("hidden");
       }
 
@@ -1036,6 +1054,9 @@
       startButton.addEventListener("click", () => {
         running = true;
         overlay.classList.add("hidden");
+        if (levelPending) currentLevel = Math.min(3, unlockedLevel);
+        levelPending = false;
+        levelNode.textContent = `0${currentLevel}`;
         elapsedTime = 0;
         buildScene();
         feedbackTimer = 0;
