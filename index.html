@@ -193,6 +193,38 @@
       font-size: 14px;
     }
 
+    .level-results {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 0 0 20px;
+    }
+
+    .level-results[hidden] {
+      display: none;
+    }
+
+    .result-item {
+      padding: 10px 6px;
+      border: 1px solid rgba(170, 236, 241, 0.16);
+      border-radius: 10px;
+      background: rgba(2, 17, 25, 0.55);
+    }
+
+    .result-item span {
+      display: block;
+      color: var(--muted);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+    }
+
+    .result-item strong {
+      display: block;
+      margin-top: 3px;
+      color: var(--cyan);
+      font-size: 18px;
+    }
+
     button {
       border: 0;
       border-radius: 999px;
@@ -241,6 +273,11 @@
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
         <p id="overlay-copy">Navigate the west, center, or east fjord channel. Press <strong>F</strong> to flip brush contacts whenever <strong>BRUSH LINK</strong> says “FLIP NEEDED,” and keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
+        <div class="level-results" id="level-results" hidden>
+          <div class="result-item"><span>NAVIGATION</span><strong id="navigation-grade">A</strong></div>
+          <div class="result-item"><span>ALIGNMENT</span><strong id="alignment-grade">A</strong></div>
+          <div class="result-item"><span>BATTERY</span><strong id="battery-grade">A</strong></div>
+        </div>
         <button id="start">Begin passage</button>
       </section>
     </div>
@@ -259,6 +296,10 @@
       const connectionNode = document.getElementById("connection");
       const currentFlowNode = document.getElementById("current-flow");
       const activeRouteNode = document.getElementById("active-route");
+      const levelResults = document.getElementById("level-results");
+      const navigationGradeNode = document.getElementById("navigation-grade");
+      const alignmentGradeNode = document.getElementById("alignment-grade");
+      const batteryGradeNode = document.getElementById("battery-grade");
       const driveBatteryFill = document.getElementById("drive-battery-fill");
       const driveBatteryValue = document.getElementById("drive-battery-value");
       const brushBatteryFill = document.getElementById("brush-battery-fill");
@@ -279,6 +320,10 @@
       let driveBattery = 100;
       let brushBattery = 100;
       let currentFlow = 100;
+      let collisionCount = 0;
+      let offRouteTime = 0;
+      let alignmentTime = 0;
+      let misalignmentTime = 0;
       const routeNames = ["WEST", "CENTER", "EAST"];
       let activeRoute = 1;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false };
@@ -519,7 +564,9 @@
 
       function drawCommutatorUnit(dt) {
         const moving = running && (keys.size > 0);
-        const rotorSpeed = moving ? 1.8 * (0.35 + currentFlow / 154) : 0.45;
+        const rotorSpeed = moving
+          ? 1.8 * (0.35 + currentFlow / 154) * (0.25 + brushBattery / 133)
+          : 0.45;
         boat.rotorAngle += dt * rotorSpeed;
         boat.flywheelAngle += dt * rotorSpeed * 1.35;
 
@@ -681,6 +728,8 @@
         const moving = magnitude > 0;
         if (moving) driveBattery = Math.max(0, driveBattery - dt * 1.25);
         const connected = brushConnectionIsCorrect();
+        if (connected) alignmentTime += dt;
+        else misalignmentTime += dt;
         if (running && connected) brushBattery = Math.max(0, brushBattery - dt * 0.55);
         if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * 2.2);
 
@@ -694,8 +743,9 @@
 
         updateBatteryIndicators();
 
-        boat.vx += ax * speed * dt;
-        boat.vy += ay * speed * dt;
+        const powerFactor = 0.25 + driveBattery / 133;
+        boat.vx += ax * speed * powerFactor * dt;
+        boat.vy += ay * speed * powerFactor * dt;
         boat.vx *= Math.pow(0.001, dt);
         boat.vy *= Math.pow(0.001, dt);
         boat.x += boat.vx * dt;
@@ -723,12 +773,14 @@
             boat.vy *= -0.35;
             shake = 1;
             score = Math.max(0, score - 12);
+            collisionCount++;
           }
         });
 
         if (!insideChannel(boat.x, boat.y)) {
           shake = Math.min(1, shake + dt * 2.5);
           score = Math.max(0, score - Math.ceil(dt * 4));
+          offRouteTime += dt;
         } else {
           shake = Math.max(0, shake - dt * 2);
           if (Math.hypot(ax, ay) > 0) score += dt * 2;
@@ -747,11 +799,33 @@
         if (boat.y <= height * 0.36 && activeRoute !== -1) {
           running = false;
           keys.clear();
-          overlayTitle.textContent = "Route complete";
-          overlayCopy.innerHTML = `Success! The commutator unit reached the fjord terminus through the ${routeNames[activeRoute].toLowerCase()} pathway with a maintained electrical connection.`;
-          startButton.textContent = "Run again";
-          overlay.classList.remove("hidden");
+          showLevelResults();
         }
+      }
+
+      function gradeFor(value) {
+        if (value >= 85) return "A";
+        if (value >= 70) return "B";
+        if (value >= 55) return "C";
+        return "D";
+      }
+
+      function showLevelResults() {
+        const navigationScore = Math.max(0, 100 - collisionCount * 18 - offRouteTime * 2.5);
+        const alignmentDuration = alignmentTime + misalignmentTime;
+        const alignmentScore = alignmentDuration > 0
+          ? Math.max(0, 100 - (misalignmentTime / alignmentDuration) * 100)
+          : 100;
+        const batteryScore = Math.max(0, (driveBattery + brushBattery + currentFlow) / 3);
+
+        navigationGradeNode.textContent = gradeFor(navigationScore);
+        alignmentGradeNode.textContent = gradeFor(alignmentScore);
+        batteryGradeNode.textContent = gradeFor(batteryScore);
+        levelResults.hidden = false;
+        overlayTitle.textContent = "Route complete";
+        overlayCopy.innerHTML = `Success! ${routeNames[activeRoute]} route cleared.<br><strong>${Math.floor(score)} points</strong> · ${collisionCount} obstacle collision${collisionCount === 1 ? "" : "s"} · ${Math.floor(distance)} m`;
+        startButton.textContent = "Run again";
+        overlay.classList.remove("hidden");
       }
 
       function updateBatteryIndicators() {
@@ -823,6 +897,11 @@
         driveBattery = 100;
         brushBattery = 100;
         currentFlow = 100;
+        collisionCount = 0;
+        offRouteTime = 0;
+        alignmentTime = 0;
+        misalignmentTime = 0;
+        levelResults.hidden = true;
         currentFlowNode.textContent = "100%";
         currentFlowNode.style.color = "#74ecf1";
         updateBatteryIndicators();
