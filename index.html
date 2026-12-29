@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fjord Commutator</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #edfaff;
+      --muted: #9eb5c2;
+      --panel: rgba(7, 24, 34, 0.78);
+      --cyan: #74ecf1;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #071923;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(circle at 50% 15%, #244657 0, #071923 58%);
+    }
+
+    .game-shell {
+      position: relative;
+      width: min(100vw, 1440px);
+      height: min(100vh, 900px);
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    .hud {
+      position: absolute;
+      inset: 22px 24px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    .brand {
+      padding: 12px 16px;
+      border: 1px solid rgba(170, 236, 241, 0.22);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border-radius: 12px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.22);
+    }
+
+    .eyebrow {
+      color: var(--cyan);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 4px 0 0;
+      font-size: clamp(18px, 2vw, 27px);
+      line-height: 1;
+      letter-spacing: -0.04em;
+    }
+
+    .status {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 6px 18px;
+      align-items: center;
+      padding: 12px 15px;
+      border: 1px solid rgba(170, 236, 241, 0.18);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border-radius: 12px;
+      color: var(--muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status strong {
+      color: var(--ink);
+      font-size: 14px;
+      text-align: right;
+    }
+
+    .hint {
+      position: absolute;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      padding: 9px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      background: rgba(5, 21, 30, 0.68);
+      color: #c6d8df;
+      font-size: 11px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(3, 17, 25, 0.52);
+      backdrop-filter: blur(4px);
+      transition: opacity 300ms ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .card {
+      width: min(420px, calc(100% - 40px));
+      padding: 28px;
+      border: 1px solid rgba(165, 236, 241, 0.28);
+      border-radius: 18px;
+      background: rgba(7, 25, 35, 0.88);
+      text-align: center;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45);
+    }
+
+    .card h2 {
+      margin: 8px 0 10px;
+      font-size: 34px;
+      letter-spacing: -0.045em;
+    }
+
+    .card p {
+      margin: 0 auto 22px;
+      max-width: 310px;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 22px;
+      background: var(--cyan);
+      color: #062029;
+      font: inherit;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(116, 236, 241, 0.25);
+    }
+
+    button:hover { background: #a1f6f8; }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <canvas id="fjord" aria-label="A frozen fjord with narrow open-water channels"></canvas>
+    <div class="hud">
+      <div class="brand">
+        <div class="eyebrow">Arctic Route 07</div>
+        <h1>Fjord Commutator</h1>
+      </div>
+      <div class="status">
+        <span>PASSAGE</span><strong id="distance">0 m</strong>
+        <span>ICE SHEETS</span><strong id="score">0</strong>
+      </div>
+    </div>
+    <div class="hint">WASD / arrow keys to steer · stay in the blue channel</div>
+    <div class="overlay" id="overlay">
+      <section class="card">
+        <div class="eyebrow">A frozen passage</div>
+        <h2>Find the open water</h2>
+        <p>Guide the commuter craft through narrow channels between the drifting ice. The fjord is cold, but the route is yours.</p>
+        <button id="start">Begin passage</button>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("fjord");
+      const ctx = canvas.getContext("2d");
+      const overlay = document.getElementById("overlay");
+      const startButton = document.getElementById("start");
+      const distanceNode = document.getElementById("distance");
+      const scoreNode = document.getElementById("score");
+
+      const keys = new Set();
+      const flakes = [];
+      const floes = [];
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let running = false;
+      let lastTime = performance.now();
+      let distance = 0;
+      let score = 0;
+      let shake = 0;
+      let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0 };
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = rect.width;
+        height = rect.height;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (!running) {
+          boat.x = width * 0.5;
+          boat.y = height * 0.82;
+        }
+      }
+
+      function channelCenter(y) {
+        const t = y / height;
+        return width * (0.5 + 0.10 * Math.sin(t * 9.5) + 0.055 * Math.sin(t * 19.0));
+      }
+
+      function channelWidth(y) {
+        return Math.max(86, width * 0.095) + 18 * Math.sin(y * 0.018);
+      }
+
+      function insideChannel(x, y) {
+        return Math.abs(x - channelCenter(y)) < channelWidth(y) * 0.5;
+      }
+
+      function seededRandom(seed) {
+        let n = seed >>> 0;
+        return () => {
+          n = (n * 1664525 + 1013904223) >>> 0;
+          return n / 4294967296;
+        };
+      }
+
+      function buildScene() {
+        const random = seededRandom(714);
+        flakes.length = 0;
+        floes.length = 0;
+        for (let i = 0; i < 95; i++) {
+          flakes.push({
+            x: random() * width,
+            y: random() * height,
+            r: 0.7 + random() * 2.2,
+            speed: 12 + random() * 34,
+            drift: -8 + random() * 16,
+            alpha: 0.18 + random() * 0.55
+          });
+        }
+        for (let i = 0; i < 28; i++) {
+          const y = random() * height;
+          const side = i % 2 === 0 ? -1 : 1;
+          const cx = channelCenter(y) + side * (channelWidth(y) * 0.62 + random() * width * 0.16);
+          floes.push({
+            x: cx,
+            y,
+            w: 55 + random() * 145,
+            h: 24 + random() * 76,
+            angle: -0.16 + random() * 0.32,
+            alpha: 0.42 + random() * 0.42,
+            vertices: Array.from({ length: 7 }, () => 0.82 + random() * 0.25)
+          });
+        }
+      }
+
+      function drawSky() {
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, "#1a3a4b");
+        sky.addColorStop(0.48, "#456a76");
+        sky.addColorStop(1, "#b8d2d5");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, height);
+
+        const glow = ctx.createRadialGradient(width * 0.72, height * 0.08, 10, width * 0.72, height * 0.08, width * 0.55);
+        glow.addColorStop(0, "rgba(236, 246, 225, 0.58)");
+        glow.addColorStop(1, "rgba(236, 246, 225, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.fillStyle = "rgba(5, 23, 34, 0.72)";
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        ctx.lineTo(0, height * 0.48);
+        ctx.lineTo(width * 0.08, height * 0.32);
+        ctx.lineTo(width * 0.16, height * 0.43);
+        ctx.lineTo(width * 0.27, height * 0.18);
+        ctx.lineTo(width * 0.36, height * 0.39);
+        ctx.lineTo(width * 0.48, height * 0.24);
+        ctx.lineTo(width * 0.59, height * 0.44);
+        ctx.lineTo(width * 0.73, height * 0.20);
+        ctx.lineTo(width * 0.83, height * 0.41);
+        ctx.lineTo(width * 0.94, height * 0.29);
+        ctx.lineTo(width, height * 0.38);
+        ctx.lineTo(width, height);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawFjord() {
+        ctx.fillStyle = "#dcebed";
+        ctx.fillRect(0, height * 0.34, width, height * 0.66);
+
+        const random = seededRandom(9182);
+        for (let i = 0; i < 120; i++) {
+          const x = random() * width;
+          const y = height * 0.34 + random() * height * 0.66;
+          ctx.fillStyle = i % 3 === 0 ? "rgba(255,255,255,0.34)" : "rgba(95,139,151,0.10)";
+          ctx.fillRect(x, y, 3 + random() * 22, 1 + random() * 3);
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        ctx.lineTo(0, height * 0.34);
+        for (let y = height * 0.34; y <= height; y += 10) {
+          ctx.lineTo(channelCenter(y) - channelWidth(y) * 0.5, y);
+        }
+        ctx.lineTo(channelCenter(height), height);
+        ctx.closePath();
+        ctx.fillStyle = "#eef7f7";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(width, height);
+        ctx.lineTo(width, height * 0.34);
+        for (let y = height * 0.34; y <= height; y += 10) {
+          ctx.lineTo(channelCenter(y) + channelWidth(y) * 0.5, y);
+        }
+        ctx.lineTo(channelCenter(height), height);
+        ctx.closePath();
+        ctx.fill();
+
+        const water = ctx.createLinearGradient(0, height * 0.34, 0, height);
+        water.addColorStop(0, "#5ea4ad");
+        water.addColorStop(0.5, "#1e5968");
+        water.addColorStop(1, "#0d3548");
+        ctx.beginPath();
+        ctx.moveTo(channelCenter(height * 0.34) - channelWidth(height * 0.34) * 0.5, height * 0.34);
+        for (let y = height * 0.34; y <= height; y += 8) {
+          ctx.lineTo(channelCenter(y) - channelWidth(y) * 0.5, y);
+        }
+        for (let y = height; y >= height * 0.34; y -= 8) {
+          ctx.lineTo(channelCenter(y) + channelWidth(y) * 0.5, y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = water;
+        ctx.fill();
+
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = "#9ee9ed";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 18; i++) {
+          const y = height * 0.38 + i * height * 0.035;
+          ctx.beginPath();
+          ctx.moveTo(channelCenter(y) - channelWidth(y) * 0.36, y);
+          ctx.bezierCurveTo(
+            channelCenter(y) - 20, y - 9,
+            channelCenter(y) + 22, y + 9,
+            channelCenter(y) + channelWidth(y) * 0.36, y
+          );
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        floes.forEach(drawFloe);
+      }
+
+      function drawFloe(floe) {
+        ctx.save();
+        ctx.translate(floe.x, floe.y);
+        ctx.rotate(floe.angle);
+        ctx.beginPath();
+        floe.vertices.forEach((factor, i) => {
+          const angle = (Math.PI * 2 * i) / floe.vertices.length;
+          const x = Math.cos(angle) * floe.w * 0.5 * factor;
+          const y = Math.sin(angle) * floe.h * 0.5 * factor;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = `rgba(230, 243, 244, ${floe.alpha})`;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(92, 133, 145, 0.42)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawBoat() {
+        ctx.save();
+        ctx.translate(boat.x, boat.y);
+        ctx.rotate(boat.angle);
+        ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 7;
+
+        ctx.fillStyle = "#f2a65a";
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.quadraticCurveTo(13, -3, 10, 14);
+        ctx.lineTo(-10, 14);
+        ctx.quadraticCurveTo(-13, -3, 0, -18);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#14394a";
+        ctx.fillRect(-6, -7, 12, 11);
+        ctx.fillStyle = "#74ecf1";
+        ctx.fillRect(-4, -5, 8, 6);
+
+        ctx.strokeStyle = "rgba(170, 236, 241, 0.65)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-7, 17);
+        ctx.quadraticCurveTo(-13, 25, -5, 29);
+        ctx.moveTo(7, 17);
+        ctx.quadraticCurveTo(13, 25, 5, 29);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawSnow(dt) {
+        ctx.fillStyle = "#fff";
+        flakes.forEach(flake => {
+          flake.y += flake.speed * dt;
+          flake.x += flake.drift * dt;
+          if (flake.y > height + 4) {
+            flake.y = -4;
+            flake.x = Math.random() * width;
+          }
+          if (flake.x < -4) flake.x = width + 4;
+          if (flake.x > width + 4) flake.x = -4;
+          ctx.globalAlpha = flake.alpha;
+          ctx.beginPath();
+          ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      function update(dt) {
+        const speed = 175;
+        let ax = 0;
+        let ay = 0;
+        if (keys.has("arrowleft") || keys.has("a")) ax -= 1;
+        if (keys.has("arrowright") || keys.has("d")) ax += 1;
+        if (keys.has("arrowup") || keys.has("w")) ay -= 1;
+        if (keys.has("arrowdown") || keys.has("s")) ay += 1;
+
+        boat.vx += ax * speed * dt;
+        boat.vy += ay * speed * dt;
+        boat.vx *= Math.pow(0.001, dt);
+        boat.vy *= Math.pow(0.001, dt);
+        boat.x += boat.vx * dt;
+        boat.y += boat.vy * dt;
+        boat.x = Math.max(22, Math.min(width - 22, boat.x));
+        boat.y = Math.max(height * 0.34 + 22, Math.min(height - 22, boat.y));
+
+        const targetAngle = Math.atan2(boat.vx, -boat.vy);
+        boat.angle += (targetAngle - boat.angle) * Math.min(1, dt * 7);
+
+        if (!insideChannel(boat.x, boat.y)) {
+          shake = Math.min(1, shake + dt * 2.5);
+          score = Math.max(0, score - Math.ceil(dt * 4));
+        } else {
+          shake = Math.max(0, shake - dt * 2);
+          if (Math.hypot(ax, ay) > 0) score += dt * 2;
+        }
+        distance += dt * (Math.hypot(ax, ay) > 0 ? 10 : 1);
+        distanceNode.textContent = `${Math.floor(distance)} m`;
+        scoreNode.textContent = `${Math.floor(score)}`;
+      }
+
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.034);
+        lastTime = now;
+
+        ctx.save();
+        if (shake > 0) {
+          ctx.translate((Math.random() - 0.5) * shake * 5, (Math.random() - 0.5) * shake * 5);
+        }
+        drawSky();
+        drawFjord();
+        drawBoat();
+        drawSnow(dt);
+        ctx.restore();
+
+        if (running) update(dt);
+        requestAnimationFrame(frame);
+      }
+
+      window.addEventListener("resize", () => {
+        resize();
+        buildScene();
+      });
+      window.addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(key)) {
+          event.preventDefault();
+          keys.add(key);
+        }
+      });
+      window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+      window.addEventListener("blur", () => keys.clear());
+
+      startButton.addEventListener("click", () => {
+        running = true;
+        overlay.classList.add("hidden");
+        boat.x = channelCenter(height * 0.82);
+        boat.y = height * 0.82;
+      });
+
+      resize();
+      buildScene();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
