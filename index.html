@@ -221,6 +221,7 @@
         <span>BRUSH LINK</span><strong id="connection">CORRECT</strong>
         <span>CURRENT FLOW</span><strong id="current-flow">100%</strong>
         <span>PATHWAY</span><strong id="route-name">CENTRE</strong>
+        <span>BOOST</span><strong id="boost-status">READY</strong>
         <span>PASSAGE</span><strong id="distance">0 m</strong>
         <span>ICE SHEETS</span><strong id="score">0</strong>
         <div class="battery">
@@ -235,12 +236,12 @@
         </div>
       </div>
     </div>
-    <div class="hint">WASD / arrows to steer · F to flip contacts · keep current flow above 35% · stay in the blue channel</div>
+    <div class="hint">WASD / arrows to steer · Shift for speed boost · F to flip contacts · keep current flow above 35%</div>
     <div class="overlay" id="overlay">
       <section class="card">
         <div class="eyebrow">A frozen passage</div>
         <h2 id="overlay-title">Find the open water</h2>
-        <p id="overlay-copy">Control the commutator unit through narrow channels. Press <strong>F</strong> to flip the brush contacts whenever the <strong>BRUSH LINK</strong> HUD says “FLIP NEEDED.” Keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
+        <p id="overlay-copy">Control the commutator unit through narrow channels. Hold <strong>Shift</strong> for a temporary speed boost, which consumes drive battery energy. Press <strong>F</strong> to flip brush contacts and keep <strong>CURRENT FLOW</strong> stable as the flywheels rotate.</p>
         <button id="start">Begin passage</button>
       </section>
     </div>
@@ -259,6 +260,7 @@
       const connectionNode = document.getElementById("connection");
       const currentFlowNode = document.getElementById("current-flow");
       const routeNameNode = document.getElementById("route-name");
+      const boostStatusNode = document.getElementById("boost-status");
       const driveBatteryFill = document.getElementById("drive-battery-fill");
       const driveBatteryValue = document.getElementById("drive-battery-value");
       const brushBatteryFill = document.getElementById("brush-battery-fill");
@@ -280,6 +282,8 @@
       let brushBattery = 100;
       let currentFlow = 100;
       let activeRoute = 1;
+      let boostRemaining = 2.5;
+      let boostCooldown = 0;
       let boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, rotorAngle: 0, flywheelAngle: 0, brushFlipped: false };
 
       function resize() {
@@ -677,7 +681,22 @@
         }
 
         const moving = magnitude > 0;
-        if (moving) driveBattery = Math.max(0, driveBattery - dt * 1.25);
+        const boostRequested = keys.has("shift") && moving && boostRemaining > 0 && boostCooldown <= 0 && driveBattery > 15;
+        const activeSpeed = boostRequested ? speed * 1.85 : speed;
+        const boostActive = boostRequested;
+
+        if (boostActive) {
+          boostRemaining = Math.max(0, boostRemaining - dt);
+          driveBattery = Math.max(0, driveBattery - dt * 8);
+          if (boostRemaining <= 0) boostCooldown = 4;
+        } else {
+          boostRemaining = Math.min(2.5, boostRemaining + dt * 0.22);
+          boostCooldown = Math.max(0, boostCooldown - dt);
+        }
+        if (moving && !boostActive) driveBattery = Math.max(0, driveBattery - dt * 1.25);
+
+        boostStatusNode.textContent = boostActive ? "ACTIVE" : boostCooldown > 0 ? "RECHARGING" : boostRemaining < 0.5 ? "LOW" : "READY";
+        boostStatusNode.style.color = boostActive ? "#74ecf1" : boostCooldown > 0 ? "#ffad76" : "#edfaff";
         const connected = brushConnectionIsCorrect();
         if (running && connected) brushBattery = Math.max(0, brushBattery - dt * 0.55);
         if (running && !connected) brushBattery = Math.max(0, brushBattery - dt * 2.2);
@@ -692,8 +711,8 @@
 
         updateBatteryIndicators();
 
-        boat.vx += ax * speed * dt;
-        boat.vy += ay * speed * dt;
+        boat.vx += ax * activeSpeed * dt;
+        boat.vy += ay * activeSpeed * dt;
         boat.vx *= Math.pow(0.001, dt);
         boat.vy *= Math.pow(0.001, dt);
         boat.x += boat.vx * dt;
@@ -791,7 +810,7 @@
       });
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
-        if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(key)) {
+        if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d", "shift"].includes(key)) {
           event.preventDefault();
           if (running) keys.add(key);
         }
@@ -807,6 +826,10 @@
         running = true;
         overlay.classList.add("hidden");
         activeRoute = 1;
+        boostRemaining = 2.5;
+        boostCooldown = 0;
+        boostStatusNode.textContent = "READY";
+        boostStatusNode.style.color = "#edfaff";
         boat.x = channelCenter(height * 0.82);
         boat.y = height * 0.82;
         boat.vx = 0;
