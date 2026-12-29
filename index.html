@@ -416,14 +416,14 @@
       function channelCenter(y, routeIndex = activeRoute) {
         const t = y / height;
         const offsets = [-0.23, 0, 0.23];
-        const interconnect = 0.04 * Math.sin(t * 28 - routeIndex * 1.3);
+        const interconnect = 0.055 * Math.sin(t * 28 - routeIndex * 1.3);
         return width * (0.5 + offsets[routeIndex] +
-          0.075 * Math.sin(t * 8.5 + routeIndex * 1.7) +
-          0.035 * Math.sin(t * 17.0 + routeIndex) + interconnect);
+          0.095 * Math.sin(t * 10.5 + routeIndex * 1.7) +
+          0.045 * Math.sin(t * 21.0 + routeIndex) + interconnect);
       }
 
       function channelWidth(y) {
-        return Math.max(72, width * 0.075) + 14 * Math.sin(y * 0.018);
+        return Math.max(58, width * 0.058) + 10 * Math.sin(y * 0.018);
       }
 
       function insideChannel(x, y) {
